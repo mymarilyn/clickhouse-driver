@@ -1,8 +1,8 @@
 import numpy as np
 
-from .base import NumpyColumn
+from .base import NumpyNumericColumn
 
 
-class NumpyBoolColumn(NumpyColumn):
+class NumpyBoolColumn(NumpyNumericColumn):
     dtype = np.dtype(np.bool_)
     ch_type = 'Bool'
