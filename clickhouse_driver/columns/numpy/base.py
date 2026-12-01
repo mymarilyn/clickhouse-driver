@@ -1,7 +1,18 @@
 import numpy as np
 import pandas as pd
 
-from ..base import Column
+from ..base import Column, SparseSerialization
+
+
+class NumpySparseSerialization(SparseSerialization):
+    def apply_sparse(self, items):
+        result = np.full(self.items_total - 1, self.column.null_value,
+                         dtype=items.dtype)
+        indexes = np.asarray(self.sparse_indexes, dtype=np.intp)
+        # SparseSerialization records one-based positions.
+        indexes -= 1
+        result[indexes] = items
+        return result
 
 
 class NumpyColumn(Column):
@@ -51,3 +62,10 @@ class NumpyColumn(Column):
             np.place(items, nulls_map, self.null_value)
 
         return items
+
+
+class NumpyNumericColumn(NumpyColumn):
+    def make_sparse_serialization(self):
+        if self.nullable or self.after_read_items:
+            return super(NumpyNumericColumn, self).make_sparse_serialization()
+        return NumpySparseSerialization(self)

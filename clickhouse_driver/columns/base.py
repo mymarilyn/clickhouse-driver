@@ -183,11 +183,14 @@ class Column(object):
     def read_items(self, n_items, buf):
         raise NotImplementedError
 
+    def make_sparse_serialization(self):
+        return SparseSerialization(self)
+
     def read_state_prefix(self, buf):
         if self.has_custom_serialization:
             use_custom_serialization = read_varint(buf)
             if use_custom_serialization:
-                self.serialization = SparseSerialization(self)
+                self.serialization = self.make_sparse_serialization()
 
     def write_state_prefix(self, buf, items=None):
         pass

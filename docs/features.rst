@@ -438,6 +438,9 @@ Supported types:
   * LowCardinality(T)
   * Nullable(T)
 
+For the integer and floating-point types listed above, as well as Bool,
+non-nullable columns keep their NumPy dtype when ClickHouse sends sparse data.
+
 Direct loading into NumPy arrays increases performance and lowers memory
 requirements on large amounts of rows.
 

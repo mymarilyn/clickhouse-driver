@@ -1,12 +1,12 @@
 import numpy as np
 
-from .base import NumpyColumn
+from .base import NumpyNumericColumn
 
 # normalize_null_value = False due to float('nan')
 # With normalization pandas.isnull will threat float('nan') as NULL value.
 
 
-class NumpyFloat32Column(NumpyColumn):
+class NumpyFloat32Column(NumpyNumericColumn):
     dtype = np.dtype(np.float32)
     ch_type = 'Float32'
     normalize_null_value = False
@@ -15,7 +15,7 @@ class NumpyFloat32Column(NumpyColumn):
         return [x is None for x in items]
 
 
-class NumpyFloat64Column(NumpyColumn):
+class NumpyFloat64Column(NumpyNumericColumn):
     dtype = np.dtype(np.float64)
     ch_type = 'Float64'
     normalize_null_value = False
