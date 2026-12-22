@@ -346,6 +346,7 @@ jobs:
           - aarch64
           - ppc64le
           - s390x
+          - riscv64
     steps:
       - uses: actions/checkout@v4
 #      - name: Login to Docker Hub
