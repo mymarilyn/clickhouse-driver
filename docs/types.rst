@@ -141,7 +141,8 @@ SELECT type: :class:`str`.
         []
         >>> client.execute(
         ...     'INSERT INTO test (x) VALUES',
-        ...     [{'x': MyEnum.foo}, {'x': 'bar'}, {'x': 1}]
+        ...     [{'x': MyEnum.foo}, {'x': 'bar'}, {'x': 1}],
+        ...     types_check=True
         ... )
         3
         >>> client.execute('SELECT * FROM test')

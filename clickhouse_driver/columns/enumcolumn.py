@@ -2,12 +2,13 @@ from enum import Enum
 from collections import OrderedDict
 
 from .. import errors
-from .intcolumn import IntColumn
+from .base import FormatColumn
 
 invalid_names_for_python_enum = frozenset(['mro', ''])
 
 
-class EnumColumn(IntColumn):
+class EnumColumn(FormatColumn):
+    # IntColumn replaces before_write_items when type checking is enabled.
     py_types = (Enum, int, str)
 
     def __init__(self, name_by_value, value_by_name, **kwargs):
@@ -60,13 +61,11 @@ class EnumColumn(IntColumn):
 class Enum8Column(EnumColumn):
     ch_type = 'Enum8'
     format = 'b'
-    int_size = 1
 
 
 class Enum16Column(EnumColumn):
     ch_type = 'Enum16'
     format = 'h'
-    int_size = 2
 
 
 def create_enum_column(spec, column_options):

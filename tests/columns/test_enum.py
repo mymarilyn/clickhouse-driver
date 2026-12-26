@@ -1,7 +1,13 @@
-from enum import IntEnum
+from enum import Enum, IntEnum
+from io import BytesIO
+
+import pytest
 
 from tests.testcase import BaseTestCase
 from clickhouse_driver import errors
+from clickhouse_driver.columns.enumcolumn import create_enum_column
+from clickhouse_driver.columns.exceptions import ColumnTypeMismatchException
+from clickhouse_driver.context import Context
 
 
 class A(IntEnum):
@@ -12,6 +18,26 @@ class A(IntEnum):
 class B(IntEnum):
     foo = -300
     bar = 300
+
+
+@pytest.mark.parametrize('width', [8, 16])
+def test_checked_enum_insert(width):
+    context = Context()
+    context.client_settings = {}
+    column = create_enum_column(
+        "Enum{}('hello' = -1, 'world' = 2)".format(width),
+        {'context': context, 'types_check': True}
+    )
+    names = Enum('Names', ['hello', 'world'])
+    buf = BytesIO()
+    column.write_data([names.hello, 'world', -1], buf)
+    buf.seek(0)
+    assert column.read_data(3, buf) == ('hello', 'world', 'hello')
+
+    with pytest.raises(errors.LogicalError):
+        column.write_data([3], buf)
+    with pytest.raises(ColumnTypeMismatchException):
+        column.write_data([1.5], buf)
 
 
 class EnumTestCase(BaseTestCase):
