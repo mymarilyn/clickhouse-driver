@@ -174,7 +174,8 @@ def create_datetime_column(spec, column_options):
         cls = DateTime64Column
         spec = spec[11:-1]
         params = spec.split(',', 1)
-        column_options['scale'] = int(params[0])
+        # Sibling columns share the original options.
+        column_options = dict(column_options, scale=int(params[0]))
         if len(params) > 1:
             spec = params[1].strip() + ')'
     else:

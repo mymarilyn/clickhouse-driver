@@ -1,8 +1,23 @@
 from datetime import date
 
 from clickhouse_driver import errors
+from clickhouse_driver.columns.service import get_column_by_spec
+from clickhouse_driver.context import Context
 from tests.testcase import BaseTestCase
 from tests.util import require_server_version
+
+
+def test_datetime64_and_decimal_scales():
+    context = Context()
+    context.settings = {'use_client_time_zone': True}
+    context.client_settings = {'use_numpy': False}
+    column = get_column_by_spec(
+        'Array(Tuple(DateTime64(3), Decimal(18, 2)))', {'context': context}
+    )
+
+    timestamp, decimal = column.nested_column.nested_columns
+    assert timestamp.scale == 3
+    assert decimal.scale == 2
 
 
 class TupleTestCase(BaseTestCase):
