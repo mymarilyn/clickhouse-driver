@@ -363,10 +363,14 @@ Parameters are expected in Python extended format codes, e.g.
         ...     {'limit': 3}
         ... )
         >>> cursor.rowcount
-        0
+        3
         >>> cursor.execute('SELECT sum(x) FROM test')
         >>> cursor.fetchall()
         [(303,)]
+
+For non-streaming ``INSERT INTO ... SELECT``, ``cursor.rowcount`` uses the
+number of rows the server reports as written. If the server reports zero
+or omits write progress, the count remains unknown (``-1``).
 
 ClickHouse native protocol is synchronous: when you emit query in connection
 you must read whole server response before sending next query through this

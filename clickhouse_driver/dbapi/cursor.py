@@ -73,7 +73,8 @@ class Cursor(object):
     @property
     def rowcount(self):
         """
-        :return: the number of rows that the last .execute*() produced.
+        :return: the number of rows produced or affected by the last
+                 operation, or -1 if unknown.
         """
         return self._rowcount
 
@@ -327,13 +328,16 @@ class Cursor(object):
 
         # Only SELECT queries have columns_with_types.
         # DDL and INSERT INTO ... SELECT queries have empty columns header.
-        # We need to obtain rows count only during non-streaming SELECTs.
         if columns_with_types:
             self._columns, self._types = zip(*columns_with_types)
             if not self._stream_results:
                 self._rowcount = len(rows)
         else:
             self._columns = self._types = []
+            if not self._stream_results:
+                # Zero also means no write information (e.g. DDL).
+                progress = self._client.last_query.progress
+                self._rowcount = progress.written_rows or -1
 
         self._rows = rows
 
@@ -356,6 +360,7 @@ class Cursor(object):
         self._types_check = False
 
     def _begin_query(self):
+        self._rowcount = -1
         self._state = self._states.RUNNING
 
     def _end_query(self):

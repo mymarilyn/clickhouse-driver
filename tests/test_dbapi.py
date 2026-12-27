@@ -4,7 +4,7 @@ from contextlib import contextmanager
 import socket
 from unittest.mock import patch
 
-from clickhouse_driver import connect
+from clickhouse_driver import connect, defines
 from clickhouse_driver.dbapi import (
     ProgrammingError, InterfaceError, OperationalError
 )
@@ -152,6 +152,21 @@ class DBAPITestCase(DBAPITestCaseBase):
                 'INSERT INTO test '
                 'SELECT number FROM system.numbers LIMIT 4'
             )
+            revision = cursor._client.connection.server_info.used_revision
+            if revision >= defines.DBMS_MIN_REVISION_WITH_CLIENT_WRITE_INFO:
+                self.assertEqual(cursor.rowcount, 4)
+            else:
+                self.assertEqual(cursor.rowcount, -1)
+
+    def test_rowcount_reused_cursor(self):
+        with self.created_cursor() as cursor, self.create_table('a UInt8'):
+            cursor.execute('SELECT 1')
+            self.assertEqual(cursor.rowcount, 1)
+            cursor.execute('INSERT INTO test SELECT 1 WHERE 0')
+            self.assertEqual(cursor.rowcount, -1)
+            cursor.execute('INSERT INTO test VALUES', [[4]])
+            self.assertEqual(cursor.rowcount, 1)
+            cursor.execute('TRUNCATE TABLE test')
             self.assertEqual(cursor.rowcount, -1)
 
     def test_execute_insert(self):
