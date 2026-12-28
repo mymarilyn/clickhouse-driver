@@ -122,6 +122,10 @@ INSERT types: :class:`~enum.Enum`, :class:`int`, :class:`long`, :class:`str`.
 
 SELECT type: :class:`str`.
 
+Enum members are matched by name. For string enums such as
+:class:`~enum.StrEnum`, the driver also tries the string value if the name
+is not a column label.
+
     .. code-block:: python
 
         >>> from enum import IntEnum
