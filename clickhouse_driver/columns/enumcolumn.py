@@ -25,7 +25,12 @@ class EnumColumn(IntColumn):
                 items[i] = null_value
                 continue
 
-            source_value = item.name if isinstance(item, Enum) else item
+            source_value = item
+            if isinstance(item, Enum):
+                # Keep existing name mappings when both labels are present.
+                source_value = item.name
+                if isinstance(item, str) and source_value not in value_by_name:
+                    source_value = item.value
 
             # Check real enum value
             try:
