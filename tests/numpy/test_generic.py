@@ -1,4 +1,6 @@
 import types
+from unittest import TestCase, skipIf
+from unittest.mock import MagicMock
 
 try:
     import numpy as np
@@ -93,6 +95,42 @@ class NumpyIteratorTestCase(NumpyBaseTestCase):
             [[('number', 'UInt32')]] + list(zip(range(10)))
         )
         self.assertEqual(list(result), [])
+
+
+@skipIf(pd is None, 'NumPy extras are not installed')
+class DataFrameTimezoneTestCase(TestCase):
+    def test_insert_aware_datetime(self):
+        from pytz import timezone
+        from clickhouse_driver import Client
+        from clickhouse_driver.columns.numpy.datetimecolumn import (
+            NumpyDateTime64Column
+        )
+        from clickhouse_driver.numpy.helpers import column_chunks
+
+        tz = timezone('America/Chicago')
+        # The repeated local hour represents two distinct instants.
+        utc = pd.to_datetime([
+            '2023-11-05 06:30:00.123456789', None,
+            '2023-11-05 07:30:00.123456789'
+        ], utc=True)
+        df = pd.DataFrame({'ts': utc.tz_convert(tz)})
+        client = MagicMock()
+        context = client.connection.context
+        context.client_settings = {'use_numpy': True}
+        sample = client.receive_sample_block.return_value
+        sample.columns_with_types = [
+            ('ts', "Nullable(DateTime64(9, 'America/Chicago'))")
+        ]
+        Client.insert_dataframe(client, 'INSERT INTO test VALUES', df)
+
+        data = client.send_data.call_args[0][1]
+        column = NumpyDateTime64Column(context=context, timezone=tz, scale=9)
+        actual = np.concatenate([
+            column.apply_timezones_before_write(chunk[0])
+            for chunk in column_chunks(data, 1)
+        ])
+        expected = utc.tz_localize(None).to_numpy('datetime64[ns]')
+        np.testing.assert_array_equal(actual, expected)
 
 
 class DataFrameTestCase(NumpyBaseTestCase):
