@@ -52,6 +52,9 @@ class UUIDColumn(FormatColumn):
                 items[i] = null_value
                 continue
 
+            if item is None:
+                raise errors.CannotParseUuidError("Cannot parse uuid 'None'")
+
             try:
                 if not isinstance(item, UUID):
                     item = UUID(int=item) if item is null_value else UUID(item)
