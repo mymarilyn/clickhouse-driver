@@ -132,6 +132,49 @@ class DataFrameTimezoneTestCase(TestCase):
         expected = utc.tz_localize(None).to_numpy('datetime64[ns]')
         np.testing.assert_array_equal(actual, expected)
 
+    def test_nullable_datetime64_seconds_payload(self):
+        from io import BytesIO
+        from pytz import utc
+        from clickhouse_driver.columns.numpy.datetimecolumn import (
+            NumpyDateTime64Column
+        )
+
+        values = pd.to_datetime([None], utc=True).array
+        column = NumpyDateTime64Column(context=MagicMock(), timezone=utc,
+                                       scale=0)
+        column.nullable = True
+        buf = BytesIO()
+        column.write_data(values, buf)
+
+        # A NULL mask does not prevent overflow in toUnixTimestamp64Nano.
+        self.assertEqual(buf.getvalue(), b'\x01' + bytes(8))
+        self.assertTrue(pd.isna(values[0]))
+
+    def test_non_nullable_aware_nat_uses_column_default(self):
+        from io import BytesIO
+        from pytz import timezone
+        from clickhouse_driver.columns.numpy.datetimecolumn import (
+            NumpyDateTimeColumn, NumpyDateTime64Column
+        )
+
+        values = pd.to_datetime([None], utc=True).array
+        naive = np.array(['NaT'], dtype='datetime64[ns]')
+        tz = timezone('America/Chicago')
+        for default in (False, True):
+            context = MagicMock()
+            context.client_settings = {'input_format_null_as_default': default}
+            for cls, kwargs in (
+                (NumpyDateTimeColumn, {'timezone': tz}),
+                (NumpyDateTime64Column, {'timezone': tz, 'scale': 0}),
+                (NumpyDateTime64Column, {'local_timezone': tz, 'scale': 9})
+            ):
+                column = cls(context=context, **kwargs)
+                actual, expected = BytesIO(), BytesIO()
+                column.write_data(values, actual)
+                column.write_data(naive, expected)
+                self.assertEqual(actual.getvalue(), expected.getvalue())
+                self.assertTrue(pd.isna(values[0]))
+
 
 class DataFrameTestCase(NumpyBaseTestCase):
     def test_query_simple(self):
