@@ -18,6 +18,22 @@ class NumpyDateTimeColumnBase(NumpyColumn):
         self.local_timezone = local_timezone
         super(NumpyDateTimeColumnBase, self).__init__(**kwargs)
 
+    def prepare_items(self, items):
+        if isinstance(items, pd.arrays.DatetimeArray) and items.tz is not None:
+            if not items.isna().any():
+                return items
+            # The null map is written first. Avoid converting NaT's int64
+            # sentinel even behind a NULL mask.
+            if self.nullable:
+                return items.fillna(pd.Timestamp(0, tz=items.tz))
+
+            # Match the ndarray path, which localizes the default in the
+            # column's timezone before converting it to UTC.
+            timezone = self.timezone or self.local_timezone or 'UTC'
+            default = pd.Timestamp(self.null_value).tz_localize(timezone)
+            return items.fillna(default.tz_convert(items.tz))
+        return super().prepare_items(items)
+
     def apply_timezones_after_read(self, dt):
         timezone = self.timezone if self.timezone else self.local_timezone
 

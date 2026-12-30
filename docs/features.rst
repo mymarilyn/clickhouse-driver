@@ -482,6 +482,11 @@ Writing pandas DataFrame is also supported with `insert_dataframe`:
         >>> client.insert_dataframe('INSERT INTO test VALUES', df)
         >>> 10000
 
+With ``use_numpy=True``, timezone-aware pandas datetime columns retain
+their instants when inserted into ``DateTime`` and ``DateTime64`` columns,
+including their nullable forms. Naive timestamps are interpreted in the
+target timezone.
+
 Starting from version 0.2.2 nullable columns are also supported. Keep in mind
 that nullable columns have ``object`` dtype. For convenience ``np.nan`` and
 ``None`` is supported as ``NULL`` values for inserting. But only ``None`` is

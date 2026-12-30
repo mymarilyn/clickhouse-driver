@@ -561,7 +561,7 @@ class Client(object):
         """
 
         try:
-            import pandas as pd  # noqa: F401
+            import pandas as pd
         except ImportError:
             raise RuntimeError('Extras for NumPy must be installed')
 
@@ -581,7 +581,19 @@ class Client(object):
                     msg = "DataFrame missing required columns: {}"
                     raise ValueError(msg.format(list(diff)))
 
-                data = [dataframe[column].values for column in columns]
+                data = []
+                opts = self.connection.context.client_settings
+                datetime_types = ('DateTime', 'Nullable(DateTime')
+                for column, spec in sample_block.columns_with_types:
+                    series = dataframe[column]
+                    # .values drops the timezone after converting to UTC.
+                    # The NumPy writer would localize those UTC values again.
+                    if (opts['use_numpy'] and
+                            spec.startswith(datetime_types) and
+                            isinstance(series.dtype, pd.DatetimeTZDtype)):
+                        data.append(series.array)
+                    else:
+                        data.append(series.values)
                 rv = self.send_data(sample_block, data, columnar=True)
                 self.receive_end_of_query()
 
