@@ -199,6 +199,11 @@ UUID
 
 INSERT types: :class:`str`, :class:`~uuid.UUID`.
 
+Inserting ``None`` into a non-nullable UUID column raises
+``clickhouse_driver.errors.CannotParseUuidError`` unless
+``input_format_null_as_default`` is enabled. For ``Nullable(UUID)``,
+``None`` is stored as ``NULL``.
+
 SELECT type: :class:`~uuid.UUID`.
 
 

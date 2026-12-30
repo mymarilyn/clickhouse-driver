@@ -46,6 +46,13 @@ class UUIDTestCase(BaseTestCase):
                     'INSERT INTO test (a) VALUES', data
                 )
 
+    def test_none_in_non_nullable_uuid(self):
+        with self.create_table('a UUID'):
+            with self.assertRaises(errors.CannotParseUuidError):
+                self.client.execute(
+                    'INSERT INTO test (a) VALUES', [(None, )]
+                )
+
     def test_nullable(self):
         with self.create_table('a Nullable(UUID)'):
             data = [(UUID('2efcead4-ff55-4db5-bdb4-6b36a308d8e0'), ), (None, )]
