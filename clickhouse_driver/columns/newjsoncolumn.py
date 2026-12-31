@@ -14,10 +14,17 @@ readers rather than hand-rolled:
     then delegating the value bytes to the appropriate column reader
     obtained via ``column_by_spec_getter``.
 
-The write path emits an ``ObjectSerializationVersion::V2`` header
-unconditionally; the server transparently falls back to V1 framing
-when the client revision is too old for V2.
+The write path emits an ``ObjectSerializationVersion::V2`` header;
+the server transparently falls back to V1 framing when the client
+revision is too old for V2.
+
+Typed paths (``JSON(a.b UInt32)``) precede the dynamic paths on read.
+Columns that declare them are written as JSON strings instead
+(``ObjectSerializationVersion::STRING``), so the server parses the
+values and fills the missing ones.
 """
+
+import re
 
 from .arraycolumn import ArrayColumn
 from .base import Column
@@ -46,6 +53,46 @@ OBJECT_STRING = 1
 OBJECT_V2 = 2
 
 
+# One argument of ``JSON(...)``: quoted names and literals and nested
+# parentheses may contain commas.
+_ARGUMENT_TOKEN_RE = re.compile(
+    r"`(?:\\.|[^`\\])*`"  # quoted path
+    r"|'(?:\\.|[^'\\])*'"  # string literal
+    r"|[(),]"
+    r"|[^`'(),]+"
+)
+_TYPED_PATH_RE = re.compile(r'(`(?:\\.|[^`\\])*`|[^` ]+) (.+)', re.DOTALL)
+
+
+def _parse_typed_paths(spec):
+    """Return ``[(path, type_spec), ...]`` declared in a ``JSON(...)``
+    column type, sorted by path as they are on the wire."""
+    arguments = ['']
+    depth = 0
+    for token in _ARGUMENT_TOKEN_RE.findall(spec[len('JSON('):-1]):
+        if token == ',' and depth == 0:
+            arguments.append('')
+            continue
+        depth += {'(': 1, ')': -1}.get(token, 0)
+        arguments[-1] += token
+
+    typed_paths = []
+    for argument in arguments:
+        argument = argument.strip()
+        # ``SKIP path``, ``SKIP REGEXP 'x'`` and ``max_dynamic_*=N``
+        # are not paths. A path named ``SKIP`` comes back quoted.
+        if argument.startswith(('SKIP ', 'max_dynamic_')):
+            continue
+        match = _TYPED_PATH_RE.fullmatch(argument)
+        if match:
+            path, type_spec = match.groups()
+            if path.startswith('`'):
+                path = re.sub(r'\\(.)', r'\1', path[1:-1])
+            typed_paths.append((path, type_spec))
+
+    return sorted(typed_paths)
+
+
 class NewJsonColumn(Column):  # pragma: requires-clickhouse-24.8
     """
     Reader/writer for the ClickHouse ``JSON`` type. SELECT returns
@@ -70,7 +117,11 @@ class NewJsonColumn(Column):  # pragma: requires-clickhouse-24.8
     # the server expects for nested columns.
     prefix_needs_items = True
 
-    def __init__(self, column_by_spec_getter, **kwargs):
+    def __init__(self, column_by_spec_getter, typed_paths=(), **kwargs):
+        self.typed_paths = [path for path, _ in typed_paths]
+        self.typed_columns = [
+            column_by_spec_getter(type_spec) for _, type_spec in typed_paths
+        ]
         self.column_by_spec_getter = column_by_spec_getter
         self._column_kwargs = kwargs
         self.string_column = String(**kwargs)
@@ -102,6 +153,7 @@ class NewJsonColumn(Column):  # pragma: requires-clickhouse-24.8
         #   VarUInt    dynamic_paths_count
         #   N × String dynamic path names (sorted)
         #   (optional statistics — disabled in native SELECT by default)
+        # Then, per typed path: its own state prefix.
         # Then, per dynamic path: SerializationDynamic state prefix.
         # Then, shared_data state prefix (no bytes — Array/Tuple/String
         # do not emit prefixes).
@@ -121,6 +173,9 @@ class NewJsonColumn(Column):  # pragma: requires-clickhouse-24.8
             read_binary_str(buf) for _ in range(num_paths)
         ]
 
+        for col in self.typed_columns:
+            col.read_state_prefix(buf)
+
         self.dynamic_columns = []
         for _ in range(num_paths):
             col = DynamicColumn(
@@ -137,11 +192,10 @@ class NewJsonColumn(Column):  # pragma: requires-clickhouse-24.8
         if self.serialization_version == OBJECT_STRING:
             return self._read_items_string(n_items, buf)
 
-        # Typed paths declared in the JSON column spec (``JSON(name
-        # Int64)``) would be read here in spec order. The current PR
-        # does not parse typed paths out of the column-type string, so
-        # we emulate the original behaviour and skip straight to dynamic
-        # paths.
+        typed_values = [
+            col.read_data(n_items, buf) for col in self.typed_columns
+        ]
+
         column_per_path_values = []
         for col in self.dynamic_columns:
             column_per_path_values.append(col.read_items(n_items, buf))
@@ -149,7 +203,7 @@ class NewJsonColumn(Column):  # pragma: requires-clickhouse-24.8
         shared_rows = self.shared_data_column.read_data(n_items, buf)
 
         return self._fold_rows(
-            n_items, column_per_path_values, shared_rows)
+            n_items, typed_values, column_per_path_values, shared_rows)
 
     def _read_items_string(self, n_items, buf):
         # Each row is one String containing the JSON text.
@@ -170,8 +224,14 @@ class NewJsonColumn(Column):  # pragma: requires-clickhouse-24.8
             ('path', 'value'), [key_column, value_column], **kwargs)
         return ArrayColumn(tuple_column, **kwargs)
 
-    def _fold_rows(self, n_items, per_path_values, shared_rows):
+    def _fold_rows(self, n_items, typed_values, per_path_values,
+                   shared_rows):
         rows = [{} for _ in range(n_items)]
+
+        # Typed paths are present in every row, NULL included.
+        for path, values in zip(self.typed_paths, typed_values):
+            for row_idx, value in enumerate(values):
+                rows[row_idx][path] = _tuples_to_lists(value)
 
         for path, values in zip(self.sorted_dynamic_paths, per_path_values):
             for row_idx, value in enumerate(values):
@@ -201,7 +261,8 @@ class NewJsonColumn(Column):  # pragma: requires-clickhouse-24.8
                 continue
             parent = obj
             for part in parts[:-1]:
-                if part not in parent:
+                # A NULL typed path can also be the prefix of others.
+                if parent.get(part) is None:
                     parent[part] = {}
                 elif not isinstance(parent[part], dict):
                     raise ValueError(
@@ -217,6 +278,10 @@ class NewJsonColumn(Column):  # pragma: requires-clickhouse-24.8
     # ------------------------------------------------------------------
 
     def write_state_prefix(self, buf, items=None):
+        if self.typed_paths:
+            write_binary_uint64(OBJECT_STRING, buf)
+            return
+
         if items is None:
             raise NotImplementedError(
                 'JSON columns can only be written when the block items '
@@ -232,6 +297,13 @@ class NewJsonColumn(Column):  # pragma: requires-clickhouse-24.8
         # row count here. For ``Nullable(JSON)`` the nulls map emitted
         # by the callers lands between the prefix and this body,
         # matching the on-wire order the server expects.
+        if self.typed_paths:
+            self.string_column.write_items([
+                x if isinstance(x, str) else
+                json.dumps(self._normalise_write_item(x)) for x in items
+            ], buf)
+            return
+
         self._write_values(self._write_paths_state, len(items), buf)
 
     def _normalise_write_item(self, item):
@@ -613,4 +685,6 @@ def _tuples_to_lists_inner(value):
 
 
 def create_newjson_column(spec, column_by_spec_getter, column_options):
-    return NewJsonColumn(column_by_spec_getter, **column_options)
+    return NewJsonColumn(
+        column_by_spec_getter, typed_paths=_parse_typed_paths(spec),
+        **column_options)

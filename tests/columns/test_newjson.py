@@ -1241,3 +1241,90 @@ class JSONWireRoundTripTestCase(TestCase):
             'JSON', {'context': self.make_context()}, use_numpy=False)
         with self.assertRaises(NotImplementedError):
             column.write_state_prefix(BytesIO(), None)
+
+
+class NewJSONTypedPathsTestCase(BaseTestCase):
+    required_server_version = (24, 8, 0)
+
+    def client_kwargs(self, version):
+        return {"settings": {"enable_json_type": True}}
+
+    def cli_client_kwargs(self):
+        return {"enable_json_type": 1}
+
+    def test_read(self):
+        with self.create_table("a JSON(a.b UInt32, s String)"):
+            self.emit_cli(
+                'INSERT INTO test (a) VALUES '
+                '(\'{"a": {"b": 7}, "s": "x", "k": "y"}\'), (\'{"k": 1}\')'
+            )
+
+            self.assertEqual(self.client.execute("SELECT a FROM test"), [
+                ({"a": {"b": 7}, "s": "x", "k": "y"},),
+                ({"a": {"b": 0}, "s": "", "k": 1},)
+            ])
+
+    def test_read_types_with_own_state_prefix(self):
+        columns = (
+            "a JSON(max_dynamic_paths = 8, n Nullable(UInt32), "
+            "l LowCardinality(String), j JSON(c UInt8), t Tuple(UInt8, "
+            "String), arr Array(UInt8), `x,y(` String, `SKIP` UInt8, "
+            "e Enum8('a b' = 1, 'c,d)' = 2), SKIP hidden, SKIP REGEXP 'z.*')"
+        )
+        with self.create_table(columns):
+            self.emit_cli(
+                'INSERT INTO test (a) VALUES (\'{"l": "v", "j": {"c": 1}, '
+                '"t": [2, "w"], "arr": [3], "x,y(": "q", "SKIP": 4, '
+                '"e": "c,d)", "hidden": 1, "k": 5}\')'
+            )
+
+            self.assertEqual(self.client.execute("SELECT a FROM test"), [({
+                "n": None, "l": "v", "j": {"c": 1}, "t": (2, "w"),
+                "arr": [3], "x,y(": "q", "SKIP": 4, "e": "c,d)", "k": 5
+            },)])
+
+    def test_write(self):
+        with self.create_table("a JSON(a.b UInt32, ts DateTime64(3, 'UTC'))"):
+            self.client.execute("INSERT INTO test (a) VALUES", [
+                ({"a": {"b": 8}, "ts": "2026-11-27 10:00:00.123", "k": "x"},),
+                ('{"k": 1}',)
+            ])
+
+            self.assertEqual(
+                self.client.execute(
+                    "SELECT a.a.b, toString(a.ts), a.k::String FROM test"
+                ), [
+                    (8, "2026-11-27 10:00:00.123", "x"),
+                    (0, "1970-01-01 00:00:00.000", "1")
+                ]
+            )
+
+    def test_round_trip_nested_in_containers(self):
+        columns = (
+            "a Array(JSON(b UInt32)), t Tuple(JSON(b UInt32), UInt8), "
+            "n Nullable(JSON(b UInt32))"
+        )
+        with self.create_table(columns):
+            data = [
+                ([{"b": 1, "k": "x"}, {}], ({"b": 2}, 3), {"b": 4}),
+                ([], ({}, 0), None)
+            ]
+            self.client.execute(
+                "INSERT INTO test (a, t, n) VALUES", data
+            )
+
+            self.assertEqual(self.client.execute("SELECT * FROM test"), [
+                ([{"b": 1, "k": "x"}, {"b": 0}], ({"b": 2}, 3), {"b": 4}),
+                ([], ({"b": 0}, 0), None)
+            ])
+
+    def test_null_typed_path_that_prefixes_another(self):
+        with self.create_table("a JSON(b Nullable(UInt32))"):
+            self.client.execute(
+                "INSERT INTO test (a) VALUES", [('{"b.c": 1}',)]
+            )
+
+            self.assertEqual(
+                self.client.execute("SELECT a FROM test"),
+                [({"b": {"c": 1}},)]
+            )
