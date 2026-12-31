@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+### Fixed
+- Reading and writing `JSON` columns with typed paths, such as `JSON(a.b UInt32)`. Solves issue [#527](https://github.com/mymarilyn/clickhouse-driver/issues/527).
+
 ## [0.2.11] - 2026-07-17
 ### Added
 - PyArrow support. Install with `pip install clickhouse-driver[arrow]`. Solves issue [#375](https://github.com/mymarilyn/clickhouse-driver/issues/375).
