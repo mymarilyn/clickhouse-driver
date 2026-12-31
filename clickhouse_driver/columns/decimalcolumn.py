@@ -1,4 +1,4 @@
-from decimal import Decimal, localcontext
+from decimal import Decimal, localcontext, ROUND_DOWN
 
 from .base import FormatColumn
 from .exceptions import ColumnTypeMismatchException
@@ -67,6 +67,9 @@ class DecimalColumn(FormatColumn):
     def _write_data(self, items, buf):
         with localcontext() as ctx:
             ctx.prec = self.max_precision
+            # Truncate excess scale even when multiplication already
+            # exhausts the precision, before int() drops the fraction.
+            ctx.rounding = ROUND_DOWN
             super(DecimalColumn, self)._write_data(items, buf)
 
     def _read_data(self, n_items, buf, nulls_map=None):
