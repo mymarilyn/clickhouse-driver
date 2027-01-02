@@ -219,6 +219,11 @@ Supported subtypes:
 * Decimal128(S).
 * Decimal256(S). *New in version 0.2.1.*
 
+When inserting a Python ``Decimal``, the driver discards digits beyond
+the column's scale, truncating toward zero. For example, in a
+``Decimal(9, 2)`` column, ``Decimal('1234567.899')`` is sent as
+``1234567.89`` and ``Decimal('-1234567.899')`` as ``-1234567.89``.
+
 IPv4/IPv6
 ---------
 
