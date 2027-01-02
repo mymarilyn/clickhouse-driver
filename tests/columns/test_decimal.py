@@ -269,3 +269,20 @@ class Decimal256TestCase(BaseTestCase):
                 (Decimal('1606938044258990275541962092341162602522202993782792835301676.42'), ),  # noqa: E501
                 (Decimal('-1606938044258990275541962092341162602522202993782792835301676.42'), )  # noqa: E501
             ])
+
+
+def test_truncates_scale_at_precision_limit():
+    from io import BytesIO
+
+    from clickhouse_driver.columns.decimalcolumn import create_decimal_column
+    from clickhouse_driver.context import Context
+
+    context = Context()
+    context.client_settings = {}
+    column = create_decimal_column('Decimal(9, 2)', {'context': context})
+    buf = BytesIO()
+    column.write_data([Decimal('1234567.899'), Decimal('-1234567.899')], buf)
+    buf.seek(0)
+    assert column.read_data(2, buf) == (
+        Decimal('1234567.89'), Decimal('-1234567.89')
+    )
